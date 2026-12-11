@@ -1,8 +1,10 @@
 const encoder = new TextEncoder();
 
-const DISCORD_PURPLE = 0x9146FF;
 const FOURTHWALL_API =
-  "https://api.fourthwall.com/open-api/v1.0/products/";
+  "https://api.fourthwall.com/open-api/v1.0/";
+
+const SHOP_API = FOURTHWALL_API + "shops/current";
+const PRODUCT_API = FOURTHWALL_API + "products/";
 
 export default {
   async fetch(request, env) {
@@ -23,7 +25,9 @@ export default {
 
     if (
       !env.DISCORD_WEBHOOK_URL ||
-      !env.FOURTHWALL_WEBHOOK_SECRET
+      !env.FOURTHWALL_WEBHOOK_SECRET ||
+      !env.FOURTHWALL_API_USERNAME ||
+      !env.FOURTHWALL_API_PASSWORD
     ) {
       return new Response("Server configuration error", {
         status: 500
@@ -76,7 +80,53 @@ export default {
 
       const order = event.data;
 
-      // Only extract approved information
+      // Authenticate with Fourthwall API
+      const credentials = btoa(
+        `${env.FOURTHWALL_API_USERNAME}:${env.FOURTHWALL_API_PASSWORD}`
+      );
+
+      const apiHeaders = {
+        Authorization: `Basic ${credentials}`,
+        Accept: "application/json"
+      };
+
+      // Retrieve shop information
+      const shopResponse = await fetch(SHOP_API, {
+        headers: apiHeaders,
+        signal: AbortSignal.timeout(6000)
+      });
+
+      if (!shopResponse.ok) {
+        return new Response("Unable to retrieve shop information", {
+          status: 502
+        });
+      }
+
+      const shopDetails = await shopResponse.json();
+
+      const shopName = cleanText(
+        shopDetails.name ||
+        shopDetails.shop?.name ||
+        shopDetails.displayName ||
+        "Fourthwall Shop",
+        150
+      );
+
+      // Verify the shop ID when both IDs are available
+      const webhookShopId = order.shopId || event.shopId;
+      const apiShopId =
+        shopDetails.id ||
+        shopDetails.shop?.id;
+
+      if (
+        webhookShopId &&
+        apiShopId &&
+        String(webhookShopId) !== String(apiShopId)
+      ) {
+        return new Response("Shop ID mismatch", { status: 403 });
+      }
+
+      // Only extract approved supporter information
       const username = cleanText(
         order.username || "Anonymous supporter",
         100
@@ -111,23 +161,15 @@ export default {
             image: null
           };
 
-          if (!item.id || !env.FOURTHWALL_API_USERNAME ||
-              !env.FOURTHWALL_API_PASSWORD) {
+          if (!item.id) {
             return product;
           }
 
           try {
-            const credentials = btoa(
-              `${env.FOURTHWALL_API_USERNAME}:${env.FOURTHWALL_API_PASSWORD}`
-            );
-
             const response = await fetch(
-              FOURTHWALL_API + encodeURIComponent(item.id),
+              PRODUCT_API + encodeURIComponent(item.id),
               {
-                headers: {
-                  Authorization: `Basic ${credentials}`,
-                  Accept: "application/json"
-                },
+                headers: apiHeaders,
                 signal: AbortSignal.timeout(6000)
               }
             );
@@ -158,102 +200,26 @@ export default {
               product.image = image;
             }
 
-            // Prefer the current product name from Fourthwall
             if (details.name) {
               product.name = cleanText(details.name, 256);
             }
 
           } catch {
-            // Image lookup failure won't prevent notification
+            // Product lookup failure won't prevent notification
           }
 
           return product;
         })
       );
 
-      // Main supporter announcement
-      const mainEmbed = {
-        title: event.testMode
-          ? "[TEST] A New Supporter!"
-          : "A New Supporter!",
-        description:
-          `**${escapeDiscord(username)}**` +
-          (supporterMessage
-            ? `\n\n> ${escapeDiscord(supporterMessage)}`
-            : ""),
-        color: DISCORD_PURPLE,
-        footer: {
-          text: "CASTLEXD • THANK YOU FOR THE SUPPORT!"
-        }
-      };
-
-      // Individual product embeds
-      const productEmbeds = products.map(product => {
-        const embed = {
-          title: product.name,
-          description:
-            (product.variant
-              ? `**${escapeDiscord(product.variant)}**\n`
-              : "") +
-            `Quantity: **${product.quantity}**`,
-          color: DISCORD_PURPLE
-        };
-
-        if (product.image) {
-          embed.image = {
-            url: product.image
-          };
-        }
-
-        return embed;
-      });
-
-      // Discord permits a maximum of 10 embeds per message.
-      // First message includes supporter announcement.
-      const batches = [
-        {
-          embeds: [
-            mainEmbed,
-            ...productEmbeds.slice(0, 9)
-          ]
-        }
-      ];
-
-      // Additional products are sent in subsequent messages.
-      for (let i = 9; i < productEmbeds.length; i += 10) {
-        batches.push({
-          embeds: productEmbeds.slice(i, i + 10)
-        });
-      }
-
-      for (const batch of batches) {
-        const discordResponse = await fetch(
-          env.DISCORD_WEBHOOK_URL,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              ...batch,
-              allowed_mentions: {
-                parse: []
-              }
-            }),
-            signal: AbortSignal.timeout(8000)
-          }
-        );
-
-        if (!discordResponse.ok) {
-          return new Response("Discord delivery failed", {
-            status: 502
-          });
-        }
-      }
-
+      // Return only approved information for now.
+      // Browser Rendering and Discord image delivery come later.
       return Response.json({
         success: true,
-        productsProcessed: products.length
+        shopName,
+        username,
+        message: supporterMessage,
+        products
       });
 
     } catch {
@@ -270,13 +236,6 @@ function cleanText(value, limit) {
     .replace(/[\u0000-\u001F\u007F]/g, " ")
     .trim()
     .slice(0, limit);
-}
-
-// Prevent user text from creating unwanted Discord formatting
-function escapeDiscord(value) {
-  return value
-    .replace(/([\\`*_{}[\]()#+\-.!|>~])/g, "\\$1")
-    .replace(/@/g, "@\u200B");
 }
 
 // Constant-time signature comparison
