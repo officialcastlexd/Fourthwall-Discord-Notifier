@@ -20,6 +20,44 @@ export default {
       });
     }
 
+    // PNG preview using Cloudflare Browser Run
+    if (request.method === "GET" && url.pathname === "/preview.png") {
+      try {
+        const screenshot = await env.BROWSER.quickAction("screenshot", {
+          url: `${url.origin}/preview`,
+          viewport: {
+            width: 1000,
+            height: 1400
+          },
+          screenshotOptions: {
+            fullPage: true
+          },
+          gotoOptions: {
+            waitUntil: "networkidle0",
+            timeout: 30000
+          }
+        });
+
+        if (!screenshot.ok) {
+          return screenshot;
+        }
+
+        const headers = new Headers(screenshot.headers);
+        headers.set("Content-Type", "image/png");
+        headers.set("Cache-Control", "no-store");
+
+        return new Response(screenshot.body, {
+          status: screenshot.status,
+          headers
+        });
+
+      } catch (error) {
+        return new Response("PNG screenshot failed: " + error.message, {
+          status: 500
+        });
+      }
+    }
+
     // Browser preview using sample data
     if (request.method === "GET" && url.pathname === "/preview") {
       try {
