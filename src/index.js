@@ -20,6 +20,42 @@ export default {
       });
     }
 
+    // Browser preview using sample data
+    if (request.method === "GET" && url.pathname === "/preview") {
+      try {
+        const previewHtml = await buildHtml(env, {
+          shopName: "Example Creator Shop",
+          username: "ExampleSupporter",
+          message: "Loving the merch! Keep up the great work.",
+          products: [
+            {
+              name: "Example T-Shirt",
+              variant: "Black, Large",
+              quantity: 2,
+              image: null
+            },
+            {
+              name: "Example Hoodie",
+              variant: "Purple, Medium",
+              quantity: 1,
+              image: null
+            }
+          ]
+        });
+
+        return new Response(previewHtml, {
+          headers: {
+            "Content-Type": "text/html; charset=UTF-8",
+            "Cache-Control": "no-store"
+          }
+        });
+      } catch {
+        return new Response("Unable to load HTML template", {
+          status: 500
+        });
+      }
+    }
+
     // Webhook endpoint
     if (request.method !== "POST" || url.pathname !== "/webhook") {
       return new Response("Not found", { status: 404 });
@@ -97,8 +133,7 @@ export default {
         };
       }
 
-      // Retrieve shop name.
-      // If this lookup fails, Discord delivery continues normally.
+      // Retrieve shop name
       let shopName = "Fourthwall";
 
       if (apiHeaders) {
@@ -126,7 +161,7 @@ export default {
         }
       }
 
-      // Only extract approved supporter information
+      // Extract approved supporter information
       const username = cleanText(
         order.username || "Anonymous supporter",
         100
@@ -141,7 +176,7 @@ export default {
         ? order.offers
         : [];
 
-      // Retrieve product images from Fourthwall
+      // Retrieve product information and images
       const products = await Promise.all(
         offers.map(async (item) => {
           const variant = item.variant || {};
@@ -180,7 +215,6 @@ export default {
 
             const details = await response.json();
 
-            // Match the exact purchased variant
             const matchingVariant = (
               details.variants || []
             ).find(v => v.id === variant.id);
@@ -200,7 +234,6 @@ export default {
               product.image = image;
             }
 
-            // Prefer current product name from Fourthwall
             if (details.name) {
               product.name = cleanText(details.name, 256);
             }
@@ -213,7 +246,15 @@ export default {
         })
       );
 
-      // Main supporter announcement
+      // Populate the HTML template with actual webhook data
+      const notificationHtml = await buildHtml(env, {
+        shopName,
+        username,
+        message: supporterMessage,
+        products
+      });
+
+      // Main Discord supporter announcement
       const mainEmbed = {
         title: event.testMode
           ? "[TEST] A New Supporter!"
@@ -250,7 +291,7 @@ export default {
         return embed;
       });
 
-      // Discord permits a maximum of 10 embeds per message.
+      // Discord maximum: 10 embeds per message
       const batches = [
         {
           embeds: [
@@ -260,14 +301,13 @@ export default {
         }
       ];
 
-      // Additional products are sent in subsequent messages.
       for (let i = 9; i < productEmbeds.length; i += 10) {
         batches.push({
           embeds: productEmbeds.slice(i, i + 10)
         });
       }
 
-      // Deliver notifications to Discord
+      // Deliver existing Discord notifications
       for (const batch of batches) {
         const discordResponse = await fetch(
           env.DISCORD_WEBHOOK_URL,
@@ -293,10 +333,12 @@ export default {
         }
       }
 
-      return Response.json({
-        success: true,
-        shopName,
-        productsProcessed: products.length
+      // Return populated HTML for inspection
+      return new Response(notificationHtml, {
+        headers: {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Cache-Control": "no-store"
+        }
       });
 
     } catch {
@@ -306,6 +348,58 @@ export default {
     }
   }
 };
+
+// Load HTML template from Cloudflare Static Assets
+async function buildHtml(env, data) {
+  const response = await env.ASSETS.fetch(
+    "https://assets.local/notification.html"
+  );
+
+  if (!response.ok) {
+    throw new Error("HTML template could not be loaded");
+  }
+
+  let html = await response.text();
+
+  const productCards = data.products.map(product => {
+    const image = product.image
+      ? `<img class="product-image" src="${escapeHtml(product.image)}" alt="${escapeHtml(product.name)}">`
+      : `<div class="product-image placeholder">PRODUCT</div>`;
+
+    const variant = product.variant
+      ? `<p class="product-variant">${escapeHtml(product.variant)}</p>`
+      : "";
+
+    return `
+      <div class="product">
+        ${image}
+        <div class="product-info">
+          <h3 class="product-name">${escapeHtml(product.name)}</h3>
+          ${variant}
+          <span class="product-quantity">QTY: ${product.quantity}</span>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  html = html
+    .replaceAll("{{SHOP_NAME}}", escapeHtml(data.shopName))
+    .replaceAll("{{USERNAME}}", escapeHtml(data.username))
+    .replaceAll("{{MESSAGE}}", escapeHtml(data.message))
+    .replace("{{PRODUCT_CARDS}}", productCards);
+
+  return html;
+}
+
+// HTML escaping protects the template from user-supplied markup
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 // Remove control characters and limit displayed text
 function cleanText(value, limit) {
