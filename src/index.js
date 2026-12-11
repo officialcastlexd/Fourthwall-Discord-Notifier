@@ -293,6 +293,72 @@ export default {
         message: supporterMessage,
         products
       });
+      
+      // Generate and send the PNG notification
+      // Existing Discord embeds remain active during testing.
+      try {
+        // Give relative image paths in the HTML a proper base URL.
+        const screenshotHtml = notificationHtml.replace(
+          /<head>/i,
+          `<head><base href="${url.origin}/">`
+        );
+
+        const screenshot = await env.BROWSER.quickAction("screenshot", {
+          html: screenshotHtml,
+          selector: ".notification",
+          viewport: {
+            width: 1000,
+            height: 1400
+          },
+          screenshotOptions: {
+            fullPage: false,
+            type: "png"
+          },
+          waitForSelector: {
+            selector: ".notification",
+            visible: true,
+            timeout: 10000
+          },
+          waitForTimeout: 1500
+        });
+
+        if (screenshot.ok) {
+          const pngBytes = await screenshot.arrayBuffer();
+
+          const form = new FormData();
+
+          form.set("payload_json", JSON.stringify({
+            embeds: [{
+              color: DISCORD_PURPLE,
+              image: {
+                url: "attachment://purchase-notification.png"
+              }
+            }],
+            attachments: [{
+              id: 0,
+              filename: "purchase-notification.png"
+            }],
+            allowed_mentions: {
+              parse: []
+            }
+          }));
+
+          form.set(
+            "files[0]",
+            new Blob([pngBytes], { type: "image/png" }),
+            "purchase-notification.png"
+          );
+
+          await fetch(env.DISCORD_WEBHOOK_URL, {
+            method: "POST",
+            body: form,
+            signal: AbortSignal.timeout(15000)
+          });
+        }
+
+      } catch {
+        // PNG failure won't interrupt the existing Discord notifications.
+      }
 
       // Main Discord supporter announcement
       const mainEmbed = {
