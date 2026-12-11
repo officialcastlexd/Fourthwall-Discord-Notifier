@@ -25,12 +25,14 @@ export default {
       try {
         const screenshot = await env.BROWSER.quickAction("screenshot", {
           url: `${url.origin}/preview`,
+          selector: ".notification",
           viewport: {
             width: 1000,
             height: 1400
           },
           screenshotOptions: {
-            fullPage: true
+            fullPage: false,
+            type: "png"
           },
           gotoOptions: {
             waitUntil: "networkidle0",
