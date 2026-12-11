@@ -1,10 +1,14 @@
 const encoder = new TextEncoder();
 
+const DISCORD_PURPLE = 0x9146FF;
+const FOURTHWALL_API =
+  "https://api.fourthwall.com/open-api/v1.0/products/";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Basic health check
+    // Health check
     if (request.method === "GET" && url.pathname === "/") {
       return Response.json({
         status: "online",
@@ -12,12 +16,15 @@ export default {
       });
     }
 
-    // Only accept Fourthwall webhook POST requests
+    // Webhook endpoint
     if (request.method !== "POST" || url.pathname !== "/webhook") {
       return new Response("Not found", { status: 404 });
     }
 
-    if (!env.DISCORD_WEBHOOK_URL || !env.FOURTHWALL_WEBHOOK_SECRET) {
+    if (
+      !env.DISCORD_WEBHOOK_URL ||
+      !env.FOURTHWALL_WEBHOOK_SECRET
+    ) {
       return new Response("Server configuration error", {
         status: 500
       });
@@ -30,7 +37,7 @@ export default {
         return new Response("Payload too large", { status: 413 });
       }
 
-      // Verify Fourthwall's HMAC signature
+      // Verify Fourthwall signature
       const receivedSignature = request.headers.get(
         "X-Fourthwall-Hmac-SHA256"
       );
@@ -68,100 +75,209 @@ export default {
       }
 
       const order = event.data;
-      const total = order.amounts?.total;
 
-      const currency = total?.currency || "USD";
-      const amount = Number(total?.value);
+      // Only extract approved information
+      const username = cleanText(
+        order.username || "Anonymous supporter",
+        100
+      );
 
-      const formattedTotal = Number.isFinite(amount)
-        ? new Intl.NumberFormat("en-CA", {
-            style: "currency",
-            currency
-          }).format(amount)
-        : "Unavailable";
+      const supporterMessage = cleanText(
+        order.message || "",
+        1000
+      );
 
-      // Build product descriptions
-      const products = (order.offers || [])
-        .slice(0, 10)
-        .map(item => {
+      const offers = Array.isArray(order.offers)
+        ? order.offers
+        : [];
+
+      // Retrieve product images from Fourthwall
+      const products = await Promise.all(
+        offers.map(async (item) => {
           const variant = item.variant || {};
-          const quantity = variant.quantity ?? 1;
 
-          return `**${item.name || "Unknown product"}**\n` +
-            `Variant: ${variant.name || "Standard"}\n` +
-            `Quantity: ${quantity}`;
-        });
+          const product = {
+            name: cleanText(item.name || "Merchandise", 256),
+            variant: cleanText(
+              variant.attributes?.description ||
+              variant.name ||
+              "",
+              200
+            ),
+            quantity: Math.max(
+              1,
+              Number(variant.quantity) || 1
+            ),
+            image: null
+          };
 
-      const productDescription = products.length
-        ? products.join("\n\n")
-        : "Product information unavailable";
-
-      const embed = {
-        title: "New Store Purchase!",
-        description: "Someone just supported CastleXD!",
-        color: 0x9146FF,
-        fields: [
-          {
-            name: "Customer",
-            value: String(order.username || "Anonymous").slice(0, 256),
-            inline: true
-          },
-          {
-            name: "Order Total",
-            value: formattedTotal,
-            inline: true
-          },
-          {
-            name: "Order Number",
-            value: String(order.friendlyId || "Unavailable"),
-            inline: true
-          },
-          {
-            name: "Purchased Items",
-            value: productDescription.slice(0, 1024),
-            inline: false
+          if (!item.id || !env.FOURTHWALL_API_USERNAME ||
+              !env.FOURTHWALL_API_PASSWORD) {
+            return product;
           }
-        ],
+
+          try {
+            const credentials = btoa(
+              `${env.FOURTHWALL_API_USERNAME}:${env.FOURTHWALL_API_PASSWORD}`
+            );
+
+            const response = await fetch(
+              FOURTHWALL_API + encodeURIComponent(item.id),
+              {
+                headers: {
+                  Authorization: `Basic ${credentials}`,
+                  Accept: "application/json"
+                },
+                signal: AbortSignal.timeout(6000)
+              }
+            );
+
+            if (!response.ok) {
+              return product;
+            }
+
+            const details = await response.json();
+
+            // Match the exact purchased variant
+            const matchingVariant = (
+              details.variants || []
+            ).find(v => v.id === variant.id);
+
+            const image =
+              matchingVariant?.images?.[0]?.transformedUrl ||
+              matchingVariant?.images?.[0]?.url ||
+              details.images?.[0]?.transformedUrl ||
+              details.images?.[0]?.url ||
+              details.thumbnailImage?.transformedUrl ||
+              details.thumbnailImage?.url;
+
+            if (
+              typeof image === "string" &&
+              image.startsWith("https://")
+            ) {
+              product.image = image;
+            }
+
+            // Prefer the current product name from Fourthwall
+            if (details.name) {
+              product.name = cleanText(details.name, 256);
+            }
+
+          } catch {
+            // Image lookup failure won't prevent notification
+          }
+
+          return product;
+        })
+      );
+
+      // Main supporter announcement
+      const mainEmbed = {
+        title: event.testMode
+          ? "[TEST] A New Supporter!"
+          : "A New Supporter!",
+        description:
+          `**${escapeDiscord(username)}**` +
+          (supporterMessage
+            ? `\n\n> ${escapeDiscord(supporterMessage)}`
+            : ""),
+        color: DISCORD_PURPLE,
         footer: {
-          text: "CastleXD • Fourthwall Store"
-        },
-        timestamp: event.createdAt || new Date().toISOString()
+          text: "CASTLEXD • THANK YOU FOR THE SUPPORT!"
+        }
       };
 
-      if (event.testMode) {
-        embed.title = "[TEST] New Store Purchase!";
-      }
+      // Individual product embeds
+      const productEmbeds = products.map(product => {
+        const embed = {
+          title: product.name,
+          description:
+            (product.variant
+              ? `**${escapeDiscord(product.variant)}**\n`
+              : "") +
+            `Quantity: **${product.quantity}**`,
+          color: DISCORD_PURPLE
+        };
 
-      // Send notification to Discord
-      const discordResponse = await fetch(env.DISCORD_WEBHOOK_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          embeds: [embed],
-          allowed_mentions: {
-            parse: []
-          }
-        }),
-        signal: AbortSignal.timeout(1500)
+        if (product.image) {
+          embed.image = {
+            url: product.image
+          };
+        }
+
+        return embed;
       });
 
-      if (!discordResponse.ok) {
-        return new Response("Discord delivery failed", {
-          status: 502
+      // Discord permits a maximum of 10 embeds per message.
+      // First message includes supporter announcement.
+      const batches = [
+        {
+          embeds: [
+            mainEmbed,
+            ...productEmbeds.slice(0, 9)
+          ]
+        }
+      ];
+
+      // Additional products are sent in subsequent messages.
+      for (let i = 9; i < productEmbeds.length; i += 10) {
+        batches.push({
+          embeds: productEmbeds.slice(i, i + 10)
         });
       }
 
-      return Response.json({ success: true });
+      for (const batch of batches) {
+        const discordResponse = await fetch(
+          env.DISCORD_WEBHOOK_URL,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              ...batch,
+              allowed_mentions: {
+                parse: []
+              }
+            }),
+            signal: AbortSignal.timeout(8000)
+          }
+        );
 
-    } catch (error) {
+        if (!discordResponse.ok) {
+          return new Response("Discord delivery failed", {
+            status: 502
+          });
+        }
+      }
+
+      return Response.json({
+        success: true,
+        productsProcessed: products.length
+      });
+
+    } catch {
       return new Response("Webhook processing failed", {
         status: 500
       });
     }
   }
 };
+
+// Remove control characters and limit displayed text
+function cleanText(value, limit) {
+  return String(value)
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .trim()
+    .slice(0, limit);
+}
+
+// Prevent user text from creating unwanted Discord formatting
+function escapeDiscord(value) {
+  return value
+    .replace(/([\\`*_{}[\]()#+\-.!|>~])/g, "\\$1")
+    .replace(/@/g, "@\u200B");
+}
 
 // Constant-time signature comparison
 function safeCompare(a, b) {
