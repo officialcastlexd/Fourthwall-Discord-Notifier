@@ -2,5 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "fourthwall-discord-notifier",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-11"
+  "compatibility_date": "2026-12-11",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  }
 }
