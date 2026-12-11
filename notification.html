@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{SHOP_NAME}} — New Purchase
+  </title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      background: #100b19;
+      color: #f7f3ff;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system,
+        BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .canvas {
+      width: 100%;
+      padding: 34px;
+      background:
+        radial-gradient(ellipse at 12% 0%, rgba(145,70,255,.22), transparent 42%),
+        radial-gradient(ellipse at 100% 100%, rgba(104,49,190,.16), transparent 40%),
+        #100b19;
+    }
+
+    .notification {
+      width: 100%;
+      max-width: 900px;
+      margin: 0 auto;
+      overflow: hidden;
+      border: 1px solid rgba(190,150,255,.2);
+      border-radius: 24px;
+      background: linear-gradient(
+        145deg,
+        #21172f 0%,
+        #181121 58%,
+        #1d142b 100%
+      );
+      box-shadow: 0 22px 70px rgba(0,0,0,.42);
+    }
+
+    .top-line {
+      height: 6px;
+      background: linear-gradient(
+        90deg,
+        #6d35c7 0%,
+        #a970ff 48%,
+        #d0a8ff 100%
+      );
+    }
+
+    .content {
+      padding: 34px 38px 30px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 30px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      min-width: 0;
+    }
+
+    .brand-logo {
+      display: block;
+      width: 58px;
+      height: 42px;
+      flex: 0 0 58px;
+      object-fit: contain;
+    }
+
+    .brand-name {
+      font-size: 17px;
+      line-height: 1.1;
+      font-weight: 850;
+      letter-spacing: .11em;
+      overflow-wrap: anywhere;
+    }
+
+    .brand-subtitle {
+      margin-top: 5px;
+      color: #a99bbd;
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    .status {
+      padding: 8px 12px;
+      border: 1px solid rgba(169,112,255,.35);
+      border-radius: 999px;
+      background: rgba(145,70,255,.12);
+      color: #d7bdff;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .14em;
+      white-space: nowrap;
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      color: #b997f2;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+    }
+
+    .headline {
+      margin: 0;
+      color: #fff;
+      font-size: clamp(30px, 5vw, 46px);
+      line-height: 1.05;
+      font-weight: 850;
+      letter-spacing: -.04em;
+      overflow-wrap: anywhere;
+    }
+
+    .message {
+      margin: 22px 0 0;
+      padding: 16px 19px;
+      border-left: 3px solid #a970ff;
+      border-radius: 0 12px 12px 0;
+      background: rgba(255,255,255,.045);
+      color: #d8cfe5;
+      font-size: 17px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 32px 0 15px;
+      color: #bca9d6;
+      font-size: 10px;
+      font-weight: 850;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+    }
+
+    .section-heading::after {
+      content: "";
+      height: 1px;
+      flex: 1;
+      background: rgba(205,181,238,.16);
+    }
+
+    .products {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .product {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      min-width: 0;
+      padding: 13px;
+      border: 1px solid rgba(205,181,238,.13);
+      border-radius: 15px;
+      background: rgba(255,255,255,.045);
+    }
+
+    .product-image {
+      display: block;
+      width: 104px;
+      height: 104px;
+      flex: 0 0 104px;
+      border-radius: 10px;
+      background: #30243e;
+      object-fit: cover;
+    }
+
+    .product-image.placeholder {
+      display: grid;
+      place-items: center;
+      color: #a994c2;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-align: center;
+    }
+
+    .product-info {
+      min-width: 0;
+    }
+
+    .product-name {
+      margin: 0 0 7px;
+      color: #fff;
+      font-size: 16px;
+      line-height: 1.25;
+      font-weight: 800;
+      overflow-wrap: anywhere;
+    }
+
+    .product-variant {
+      margin: 0;
+      color: #bcaecb;
+      font-size: 12px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .product-quantity {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 5px 9px;
+      border-radius: 7px;
+      background: rgba(169,112,255,.14);
+      color: #d7bdff;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 30px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(205,181,238,.13);
+      color: #9585a9;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+
+    .footer-accent {
+      color: #b997f2;
+    }
+
+    @media (max-width: 620px) {
+      .canvas {
+        padding: 14px;
+      }
+
+      .content {
+        padding: 24px 20px 22px;
+      }
+
+      .products {
+        grid-template-columns: 1fr;
+      }
+
+      .product-image {
+        width: 88px;
+        height: 88px;
+        flex-basis: 88px;
+      }
+
+      .brand-row {
+        margin-bottom: 24px;
+      }
+
+      .message {
+        font-size: 15px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="canvas">
+    <article class="notification">
+
+      <div class="top-line"></div>
+
+      <div class="content">
+
+        <header class="brand-row">
+          <div class="brand">
+
+            <img
+              class="brand-logo"
+              src="./assets/fourthwall-logo.webp"
+              alt="Fourthwall"
+            >
+
+            <div>
+              <div class="brand-name">{{SHOP_NAME}}</div>
+            </div>
+
+          </div>
+
+          <div class="status">
+            ✦ NEW PURCHASE
+          </div>
+        </header>
+
+        <section>
+          <p class="eyebrow">
+            Thank you for your purchase!
+          </p>
+
+          <h1 class="headline">
+            {{USERNAME}}
+          </h1>
+
+          <div class="message">{{MESSAGE}}</div>
+        </section>
+
+        <section>
+          <div class="section-heading">
+            Items purchased
+          </div>
+
+          <div class="products">
+            {{PRODUCT_CARDS}}
+          </div>
+        </section>
+
+        <footer class="footer">
+          <span>Thanks for supporting the stream</span>
+
+          <span class="footer-accent">
+            {{SHOP_NAME}} ✦
+          </span>
+        </footer>
+
+      </div>
+    </article>
+  </main>
+</body>
+</html>
