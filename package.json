@@ -8,6 +8,6 @@
   },
   "devDependencies": {
     "wrangler": "^4.0.0",
-    "@cloudflare/puppeteer": "^1.0.0"
+    "@cloudflare/puppeteer": "^2.0.0"
   }
 }
